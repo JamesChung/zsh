@@ -1,52 +1,54 @@
 #!/bin/zsh
+# ~/.zsh/upgrade_everything.sh — update Homebrew, Brewfile, and language toolchains
 
 set -uo pipefail
 
-function upgrade_pip_packages() {
-  packages=($(python3 -m pip list -o --format json | jq -r '.[] | .name'))
-  length=${#packages[@]}
-  if [[ $length -eq 0 ]]; then
-    echo "> All packages are up to date."
-  else
-    echo "> Out of date: ${packages}"
-    for package in "${packages[@]}"
-    do
-      echo "> Installing upgrade for: [${package}]."
-      python3 -m pip install -U "$package" 2> /dev/null
-      printf "\n"
-    done
-  fi
+step() {
+  print -P "\n%F{blue}==>%f %B$1%b"
 }
 
-function upgrade() {
-  echo "> Upgrading brew..."
-  brew update
-  brew upgrade
-  casks=($(brew list --casks))
-  if [[ ${#casks[@]} -gt 0 ]]; then
-    brew upgrade --cask "${casks[@]}"
+main() {
+  if (( $+commands[brew] )); then
+    step "Upgrading Homebrew formulae & casks"
+    brew update
+    brew upgrade --yes
+    brew upgrade --cask --yes
+    brew autoremove
+    brew cleanup --prune=all
+
+    step "Syncing Brewfile"
+    brew bundle dump --force --file="${ZDOTDIR:-$HOME/.zsh}/Brewfile"
   fi
-  brew cleanup --prune=all
-  if [ $commands[rustup] ]; then
-    echo "> Upgrading rust..."
+
+  if (( $+commands[rustup] )); then
+    step "Upgrading Rust toolchains"
     rustup update
   fi
-  if command -v uv >/dev/null 2>&1; then
-    echo "> Upgrading pipx..."
+
+  if (( $+commands[swiftly] )); then
+    step "Upgrading Swift toolchains"
+    swiftly update
+  fi
+
+  if (( $+commands[uv] )); then
+    step "Upgrading uv tools"
     uv tool upgrade --all
   fi
-  if command -v npm >/dev/null 2>&1; then
-    echo "> Listing outdated global npm packages..."
-    npm outdated -g
-    echo "> Upgrading npm..."
+
+  if (( $+commands[mise] )); then
+    step "Upgrading mise tools (Node LTS)"
+    mise use --global node@lts
+    mise upgrade --global
+    eval "$(mise activate zsh --shims)"
+  fi
+
+  if (( $+commands[npm] )); then
+    step "Upgrading global npm packages"
+    npm outdated -g || true
     npm update -g
   fi
-  if command -v gcloud >/dev/null 2>&1; then
-    echo "> Upgrading gcloud..."
-    gcloud components update <<< y
-  fi
-  echo "> Done!"
+
+  print -P "\n%F{green}✓%f %BAll upgrades complete.%b"
 }
 
-upgrade
-
+main "$@"
